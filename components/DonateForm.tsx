@@ -2,27 +2,39 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DONATION_RULES } from "@/config/site";
+import type { PaymentSettings } from "@/lib/donation-settings";
 import { formatDay, monthlySchedule, money, ordinal, type Method } from "@/lib/donation";
 import { PaymentStep } from "@/components/PaymentStep";
 
 type Freq = "monthly" | "once";
-type Duration = "ongoing" | "3" | "6" | "12" | "custom";
+/** "ongoing", "custom", or a number of months as text. */
+type Duration = string;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function DonateForm({
   giftAidEnabled,
   publishableKey,
+  rules,
 }: {
   giftAidEnabled: boolean;
   publishableKey: string;
+  rules: PaymentSettings;
 }) {
-  const [freq, setFreq] = useState<Freq>("monthly");
-  const [preset, setPreset] = useState<number>(DONATION_RULES.defaultMonthly);
+  const startFreq: Freq = rules.offerMonthly && (rules.defaultFreq === "monthly" || !rules.offerOneOff) ? "monthly" : "once";
+  const [freq, setFreq] = useState<Freq>(startFreq);
+  const [preset, setPreset] = useState<number>(startFreq === "monthly" ? rules.defaultMonthly : rules.defaultOneOff);
   const [custom, setCustom] = useState("");
-  const [method, setMethod] = useState<Method>("dd");
+  const [method, setMethod] = useState<Method>(
+    rules.allowDirectDebit && (rules.defaultMethod === "dd" || !rules.allowCardMonthly) ? "dd" : "card",
+  );
   const [day, setDay] = useState(1);
-  const [duration, setDuration] = useState<Duration>("ongoing");
+  const durationChoices: Duration[] = [
+    ...(rules.allowOngoing ? ["ongoing"] : []),
+    ...rules.durationOptions.map(String),
+    ...(rules.allowCustomMonths ? ["custom"] : []),
+  ];
+  const [duration, setDuration] = useState<Duration>(durationChoices[0] ?? "ongoing");
   const [months, setMonths] = useState("");
   const [giftAid, setGiftAid] = useState(false);
   const [gaName, setGaName] = useState("");
@@ -37,17 +49,17 @@ export function DonateForm({
 
   const monthly = freq === "monthly";
   const payMethod: Method = monthly ? method : "card";
-  const presets = monthly ? DONATION_RULES.monthlyPresets : DONATION_RULES.oneOffPresets;
+  const presets = monthly ? rules.monthlyPresets : rules.oneOffPresets;
 
   const amount = custom !== "" ? Number(custom) : preset;
   const amountOk =
-    Number.isFinite(amount) && amount >= DONATION_RULES.minAmount && amount <= DONATION_RULES.maxAmount;
+    Number.isFinite(amount) && amount >= rules.minAmount && amount <= rules.maxAmount;
 
   const nMonths =
     duration === "ongoing" ? null : duration === "custom" ? parseInt(months, 10) : parseInt(duration, 10);
   const monthsOk =
     duration !== "custom" ||
-    (Number.isInteger(nMonths) && nMonths! >= DONATION_RULES.minMonths && nMonths! <= DONATION_RULES.maxMonths);
+    (Number.isInteger(nMonths) && nMonths! >= rules.minMonths && nMonths! <= rules.maxMonths);
 
   const schedule = useMemo(
     () => monthlySchedule(day, payMethod, monthsOk ? nMonths : null),
@@ -61,15 +73,15 @@ export function DonateForm({
 
   let error = "";
   if (custom !== "" && !amountOk)
-    error = `Please enter an amount between £${DONATION_RULES.minAmount} and £${DONATION_RULES.maxAmount.toLocaleString("en-GB")}.`;
+    error = `Please enter an amount between £${rules.minAmount} and £${rules.maxAmount.toLocaleString("en-GB")}.`;
   else if (monthly && !monthsOk)
-    error = `Enter a number of months between ${DONATION_RULES.minMonths} and ${DONATION_RULES.maxMonths}.`;
+    error = `Enter a number of months between ${rules.minMonths} and ${rules.maxMonths}.`;
   else if (gaMissing) error = "Add your full name, home address and postcode so we can claim Gift Aid.";
   else if (emailTouched && !emailOk) error = "Please enter a valid email address.";
   const blocked = !amountOk || (monthly && !monthsOk) || gaMissing || !emailOk || submitting;
 
   const amtText = amountOk ? money(amount) : "£—";
-  const bigText = amountOk ? `£${amount % 1 ? amount.toFixed(2) : amount.toFixed(0)}` : "£—";
+  const shortAmt = amountOk ? `£${amount % 1 ? amount.toFixed(2) : amount.toFixed(0)}` : "";
 
   let summaryHead: string;
   let summaryDetail: string;
@@ -89,7 +101,11 @@ export function DonateForm({
     summaryDetail += ` Plus ${money(amount * 0.25)} Gift Aid${monthly ? " each month" : ""} from HMRC.`;
   }
 
-  const ctaLabel = submitting ? "Loading secure payment…" : "Continue to payment";
+  const ctaLabel = submitting
+    ? "Loading secure payment…"
+    : shortAmt
+      ? `Continue with ${shortAmt}${monthly ? " a month" : ""}`
+      : "Continue to payment";
   const payLabel = !monthly
     ? `Donate ${amtText}`
     : payMethod === "dd"
@@ -99,7 +115,7 @@ export function DonateForm({
   function switchFreq(f: Freq) {
     setFreq(f);
     setCustom("");
-    setPreset(f === "monthly" ? DONATION_RULES.defaultMonthly : DONATION_RULES.defaultOneOff);
+    setPreset(f === "monthly" ? rules.defaultMonthly : rules.defaultOneOff);
     setServerError("");
   }
 
@@ -170,26 +186,23 @@ export function DonateForm({
     );
   }
 
-  return (
-    <form className="card rv" id="donate-card" onSubmit={submit} noValidate>
-      <div className="card-stack">
-        <div className="seg" role="group" aria-label="How often">
-          <span className={`seg-slider ${monthly ? "" : "right"}`} aria-hidden="true" />
-          <button type="button" aria-pressed={monthly} onClick={() => switchFreq("monthly")}>Monthly</button>
-          <button type="button" aria-pressed={!monthly} onClick={() => switchFreq("once")}>One-off</button>
-        </div>
+  const both = rules.offerMonthly && rules.offerOneOff;
+  const bothMethods = rules.allowDirectDebit && rules.allowCardMonthly;
 
-        <div className="big">
-          <small>{monthly ? "Your monthly gift" : "Your one-off gift"}</small>
-          <output key={bigText + freq} className="fade" aria-live="polite">
-            {bigText}
-            {monthly && <span className="serif">/ month</span>}
-          </output>
-        </div>
+  return (
+    <form className="card compact rv" id="donate-card" onSubmit={submit} noValidate>
+      <div className="card-stack">
+        {both && (
+          <div className="seg" role="group" aria-label="How often">
+            <span className={`seg-slider ${monthly ? "" : "right"}`} aria-hidden="true" />
+            <button type="button" aria-pressed={monthly} onClick={() => switchFreq("monthly")}>Monthly</button>
+            <button type="button" aria-pressed={!monthly} onClick={() => switchFreq("once")}>One-off</button>
+          </div>
+        )}
 
         <fieldset>
-          <legend className="legend">01 · Amount</legend>
-          <div className="presets">
+          <legend className="legend">{monthly ? "Monthly amount" : "One-off amount"}</legend>
+          <div className="presets" style={{ ["--cols" as string]: presets.length + 1 }}>
             {presets.map((v) => (
               <button
                 key={v}
@@ -201,42 +214,45 @@ export function DonateForm({
                 £{v}
               </button>
             ))}
-          </div>
-          <div className="other">
-            <label htmlFor="custom-amount">Other amount £</label>
-            <input
-              id="custom-amount"
-              type="number"
-              inputMode="decimal"
-              min={DONATION_RULES.minAmount}
-              max={DONATION_RULES.maxAmount}
-              step="0.01"
-              placeholder="0.00"
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-            />
+            <label className={`opt other-opt ${custom !== "" ? "on" : ""}`}>
+              <span aria-hidden="true">£</span>
+              <input
+                id="custom-amount"
+                type="number"
+                inputMode="decimal"
+                aria-label="Other amount in pounds"
+                min={rules.minAmount}
+                max={rules.maxAmount}
+                step="0.01"
+                placeholder="Other"
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+              />
+            </label>
           </div>
         </fieldset>
 
         {monthly ? (
           <div className="card-stack fade">
-            <fieldset>
-              <legend className="legend">02 · Pay by</legend>
-              <div className="methods">
-                <button type="button" className="method" aria-pressed={method === "dd"} onClick={() => setMethod("dd")}>
-                  <span className="top">Direct Debit <span className="radio" /></span>
-                  <span className="sub">From your bank account. Lowest fees, so more reaches us.</span>
-                </button>
-                <button type="button" className="method" aria-pressed={method === "card"} onClick={() => setMethod("card")}>
-                  <span className="top">Card <span className="radio" /></span>
-                  <span className="sub">Debit or credit card, charged each month.</span>
-                </button>
-              </div>
-            </fieldset>
+            {bothMethods && (
+              <fieldset>
+                <legend className="legend">Pay by</legend>
+                <div className="seg small" role="group" aria-label="Pay by">
+                  <span className={`seg-slider ${method === "dd" ? "" : "right"}`} aria-hidden="true" />
+                  <button type="button" aria-pressed={method === "dd"} onClick={() => setMethod("dd")}>Direct Debit</button>
+                  <button type="button" aria-pressed={method === "card"} onClick={() => setMethod("card")}>Card</button>
+                </div>
+                <p className="help">
+                  {method === "dd"
+                    ? `From your bank account. Lowest fees, so more reaches us. A new Direct Debit takes about ${DONATION_RULES.ddEarliestDays} days to start.`
+                    : "Debit or credit card, charged each month."}
+                </p>
+              </fieldset>
+            )}
 
-            <div>
-              <label className="legend" htmlFor="collect-day">03 · Collection day</label>
-              <div className="day-row">
+            <div className="pair">
+              <div>
+                <label className="legend" htmlFor="collect-day">Collection day</label>
                 <select
                   id="collect-day"
                   className="pill-select"
@@ -244,47 +260,54 @@ export function DonateForm({
                   onChange={(e) => setDay(Number(e.target.value))}
                 >
                   {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                    <option key={d} value={d}>The {ordinal(d)}</option>
+                    <option key={d} value={d}>The {ordinal(d)} of the month</option>
                   ))}
                 </select>
-                <span style={{ fontSize: 15, color: "var(--muted)" }}>of every month</span>
               </div>
-              <p className="help">
-                {payMethod === "dd"
-                  ? `First collection on ${formatDay(schedule.firstLeave)}. Banks need a few working days to set up a new Direct Debit, so the first one is at least ${DONATION_RULES.ddEarliestDays} days away. If the date falls on a weekend or bank holiday, it leaves on the next working day.`
-                  : `First charge on ${formatDay(schedule.firstLeave)}, then on the ${ordinal(day)} of each month.`}
-              </p>
-            </div>
-
-            <fieldset>
-              <legend className="legend">04 · Duration</legend>
-              <div className="durations">
-                {(["ongoing", "3", "6", "12", "custom"] as Duration[]).map((d) => (
-                  <button key={d} type="button" className="opt small" aria-pressed={duration === d} onClick={() => setDuration(d)}>
-                    {d === "ongoing" ? "Until I cancel" : d === "custom" ? "Other" : `${d} months`}
-                  </button>
-                ))}
-              </div>
-              {duration === "custom" && (
-                <div className="inline-field fade">
-                  <label htmlFor="custom-months">Number of months</label>
-                  <input
-                    id="custom-months"
-                    className="pill-input"
-                    type="number"
-                    min={DONATION_RULES.minMonths}
-                    max={DONATION_RULES.maxMonths}
-                    step="1"
-                    placeholder="18"
-                    value={months}
-                    onChange={(e) => setMonths(e.target.value)}
-                  />
+              {durationChoices.length > 1 ? (
+                <div>
+                  <label className="legend" htmlFor="duration">For how long</label>
+                  <select
+                    id="duration"
+                    className="pill-select"
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                  >
+                    {durationChoices.map((d) => (
+                      <option key={d} value={d}>
+                        {d === "ongoing" ? "Until I cancel" : d === "custom" ? "Another number of months" : `${d} months`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <span className="legend">For how long</span>
+                  <p className="help" style={{ margin: 0, paddingTop: 12 }}>
+                    {duration === "ongoing" ? "Until you cancel" : duration === "custom" ? "" : `${duration} months`}
+                  </p>
                 </div>
               )}
-            </fieldset>
+            </div>
+            {duration === "custom" && (
+              <div className="inline-field fade" style={{ marginTop: -6 }}>
+                <label htmlFor="custom-months">Number of months ({rules.minMonths}–{rules.maxMonths})</label>
+                <input
+                  id="custom-months"
+                  className="pill-input"
+                  type="number"
+                  min={rules.minMonths}
+                  max={rules.maxMonths}
+                  step="1"
+                  placeholder="18"
+                  value={months}
+                  onChange={(e) => setMonths(e.target.value)}
+                />
+              </div>
+            )}
           </div>
         ) : (
-          <p className="note fade">One-off gifts are paid by card, Apple Pay or Google Pay and taken straight away.</p>
+          <p className="note fade">Paid by card, Apple Pay or Google Pay and taken straight away.</p>
         )}
 
         {showGiftAid && (
@@ -293,7 +316,7 @@ export function DonateForm({
               <input type="checkbox" checked={giftAid} onChange={(e) => setGiftAid(e.target.checked)} />
               <span>
                 <span className="t">
-                  Boost your gift by <span className="serif">{amountOk ? money(amount * 0.25) : "25%"}</span> with Gift Aid
+                  Add <span className="serif">{amountOk ? money(amount * 0.25) : "25%"}</span> with Gift Aid
                 </span>
                 <span className="d">
                   I am a UK taxpayer and understand that if I pay less Income Tax and/or Capital Gains Tax than the
@@ -322,8 +345,8 @@ export function DonateForm({
         )}
 
         <div className="field">
-          <label className="legend" htmlFor="donor-email" style={{ marginBottom: 8 }}>
-            {monthly ? "05" : "02"} · Your email
+          <label className="legend" htmlFor="donor-email" style={{ marginBottom: 0 }}>
+            Your email
           </label>
           <input
             id="donor-email"
@@ -332,17 +355,12 @@ export function DonateForm({
             autoComplete="email"
             inputMode="email"
             maxLength={200}
-            placeholder="you@example.com"
+            placeholder={monthly && payMethod === "dd" ? "For your Direct Debit confirmation" : "For your receipt"}
             value={email}
             aria-invalid={emailTouched && !emailOk}
             onChange={(e) => setEmail(e.target.value)}
             onBlur={() => setEmailTouched(true)}
           />
-          <span className="help" style={{ marginTop: 6 }}>
-            {monthly && payMethod === "dd"
-              ? "Stripe emails your Direct Debit confirmation here, plus a reminder before each payment."
-              : "Your receipt is sent here."}
-          </span>
         </div>
 
         <div className="summary">

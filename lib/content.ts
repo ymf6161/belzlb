@@ -1,3 +1,11 @@
+import {
+  DEFAULT_BANK,
+  DEFAULT_PAYMENTS,
+  sanitizePayments,
+  type BankSettings,
+  type PaymentSettings,
+} from "@/lib/donation-settings";
+
 /**
  * Everything on the landing page that admins can edit.
  * Stored as one JSON document (see lib/storage.ts), no database.
@@ -55,6 +63,10 @@ export type SiteContent = {
   };
   social: { facebook: string; instagram: string };
   donations: { giftAidEnabled: boolean };
+  /** Donation form options (amounts, frequencies, ways to pay, lengths). */
+  payments: PaymentSettings;
+  /** Bank transfer details. Checked and saved separately: see app/api/admin/content. */
+  bank: BankSettings;
   updatedAt: string | null;
   updatedBy: string | null;
 };
@@ -106,6 +118,8 @@ export const DEFAULT_CONTENT: SiteContent = {
   },
   social: { facebook: "", instagram: "" },
   donations: { giftAidEnabled: false },
+  payments: DEFAULT_PAYMENTS,
+  bank: DEFAULT_BANK,
   updatedAt: null,
   updatedBy: null,
 };
@@ -155,6 +169,7 @@ function safeLink(v: unknown): string {
   return "";
 }
 
+/** Bank details are left as they were: the content route checks and applies them separately. */
 export function sanitizeContent(input: unknown, previous: SiteContent): SiteContent {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, any>;
   const hero = i.hero ?? {};
@@ -214,6 +229,8 @@ export function sanitizeContent(input: unknown, previous: SiteContent): SiteCont
     },
     social: { facebook: safeLink(social.facebook), instagram: safeLink(social.instagram) },
     donations: { giftAidEnabled: donations.giftAidEnabled === true },
+    payments: sanitizePayments(i.payments, previous.payments),
+    bank: previous.bank,
     updatedAt: previous.updatedAt,
     updatedBy: previous.updatedBy,
   };
@@ -231,5 +248,7 @@ export function withDefaults(saved: Partial<SiteContent> | null): SiteContent {
     social: { ...DEFAULT_CONTENT.social, ...saved.social },
     branding: { ...DEFAULT_CONTENT.branding, ...saved.branding },
     donations: { ...DEFAULT_CONTENT.donations, ...saved.donations },
+    payments: { ...DEFAULT_CONTENT.payments, ...saved.payments },
+    bank: { ...DEFAULT_CONTENT.bank, ...saved.bank },
   };
 }

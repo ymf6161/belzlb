@@ -14,7 +14,8 @@ A one-page website with Stripe donations (one-off card payments, monthly Direct 
 | Thank-you page | `app/thank-you/page.tsx` |
 | Admin panel | `app/admin/` at **yourdomain/admin** |
 | Content and photo storage | `lib/storage.ts` (saved on a Railway Volume) |
-| **Bank details and donation rules (fixed in code)** | `config/site.ts` |
+| Donation options and bank details (edited in the admin panel; starting values) | `lib/donation-settings.ts` |
+| Direct Debit timing rules (fixed in code) | `config/site.ts` |
 
 ---
 
@@ -24,7 +25,7 @@ A one-page website with Stripe donations (one-off card payments, monthly Direct 
 - While you're there, make sure **Cards** are on. Apple Pay and Google Pay are on by default.
 - In Stripe → Settings → **Business details**, check the **public business name** is the charity's name. It appears in the Direct Debit mandate and on bank statements.
 - In Stripe → Settings → **Customer emails**, turn on **Successful payments** so donors get a receipt.
-- Put the real **bank details** in `config/site.ts`.
+- Put the real **bank details** in Admin → Bank transfer.
 
 ## 2. Put the code on GitHub
 
@@ -105,7 +106,12 @@ Gift Aid stays **off** until you switch it on in Admin → Donations, after the 
 
 Go to `yourdomain.org/admin`, enter your email, and click the link in the email. Links last 15 minutes, and a login lasts 7 days. To remove someone, take their email out of `ADMIN_EMAILS` in Railway Variables; they're signed out straight away.
 
-Bank details aren't editable here on purpose, so a stolen admin login can't redirect transfers.
+Admin → Donations sets the amount buttons, smallest and largest gift, monthly and one-off gifts, Direct Debit and card, and how long monthly gifts can run. It also shows whether the Stripe keys are set. The keys themselves stay in Railway Variables, so an admin login can't send donations to another Stripe account.
+
+Admin → Bank transfer sets the bank details shown to donors. Because these decide where money goes, there are extra safeguards:
+- They can only be changed within 15 minutes of logging in with an emailed link.
+- Every admin is emailed the old and new details when they change. If that email can't be sent, the change is undone.
+- Sort codes must be 6 digits and account numbers 8 digits.
 
 ## Working on it locally
 

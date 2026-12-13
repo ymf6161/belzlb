@@ -108,3 +108,17 @@ textarea.a-input { min-height: 96px; }
 .thumb.contain img { object-fit: contain; padding: 12px; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; cursor: pointer; }
 .check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--rust); }
+
+/* Donations and bank transfer tabs */
+.a-sub { margin: 8px 0 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.problems { border: 1px solid var(--error); color: var(--error); }
+.problems ul { margin: 8px 0 0; padding-left: 20px; }
+.status-list { list-style: none; margin: 0; padding: 0; }
+.status-list li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.status-list b { font-weight: 600; }
+.status-list .good { color: #2f6b2c; }
+.status-list .warn { color: #8a5a00; }
+.status-list .bad { color: var(--error); }
+.lock-note { padding: 14px 16px; border-radius: 14px; background: var(--ground-2); font-size: 14px; }
+.lock-note.open { background: #eef5e9; color: #2f4f2c; }
+.a-input:disabled, .check input:disabled + span { opacity: 0.55; cursor: not-allowed; }

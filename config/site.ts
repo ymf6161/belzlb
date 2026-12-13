@@ -1,29 +1,12 @@
 /**
- * Settings that live in the code on purpose.
+ * Direct Debit and card timing rules. These follow the banks' and Stripe's
+ * rules rather than the charity's choices, so they stay in the code.
  *
- * Bank details are deliberately NOT editable in the admin panel: if an admin
- * login were ever compromised, nobody could redirect bank transfers.
- * Change them here and redeploy.
+ * Donation amounts, frequencies, ways to pay and lengths are edited in the
+ * admin panel (Admin → Donations); bank details in Admin → Bank transfer.
+ * Their starting values are in lib/donation-settings.ts.
  */
-export const BANK_DETAILS = {
-  accountName: "[ACCOUNT NAME]",
-  sortCode: "[00-00-00]",
-  accountNumber: "[00000000]",
-  reference: "DONATION + your surname",
-} as const;
-
 export const DONATION_RULES = {
-  /** Preset amounts in pounds. */
-  monthlyPresets: [5, 10, 25, 50],
-  oneOffPresets: [10, 25, 50, 100],
-  defaultMonthly: 10,
-  defaultOneOff: 25,
-  minAmount: 1,
-  maxAmount: 10000,
-  /** Fixed-length options offered for monthly gifts. */
-  durationOptions: [3, 6, 12],
-  minMonths: 2,
-  maxMonths: 120,
   /**
    * A new Direct Debit mandate takes about 5 working days before money can
    * leave the donor's account, so the first collection date offered is at

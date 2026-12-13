@@ -74,16 +74,29 @@ export async function clearSession() {
 /** The signed-in admin's email, or null. Re-checks ADMIN_EMAILS every time,
  *  so removing someone from the list signs them out immediately. */
 export async function currentAdmin(): Promise<string | null> {
+  return (await currentSession())?.email ?? null;
+}
+
+/** Minutes after logging in during which bank details can be changed. */
+export const RECENT_LOGIN_MINUTES = 15;
+
+/** The signed-in admin and when they last logged in with an emailed link. */
+export async function currentSession(): Promise<{ email: string; loggedInAt: number } | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
     if (payload.purpose !== "session" || !payload.sub || !isAdminEmail(payload.sub)) return null;
-    return payload.sub;
+    return { email: payload.sub, loggedInAt: (payload.iat ?? 0) * 1000 };
   } catch {
     return null;
   }
+}
+
+/** True when the admin opened their login link within the last few minutes. */
+export function loggedInRecently(session: { loggedInAt: number }) {
+  return Date.now() - session.loggedInAt < RECENT_LOGIN_MINUTES * 60_000;
 }
 
 /** Blocks cross-site form posts to admin endpoints. */
