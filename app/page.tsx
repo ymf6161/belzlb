@@ -189,13 +189,18 @@ export default async function Home() {
                 <li><b>03</b><span>Change, pause or cancel a monthly gift any time.</span></li>
               </ul>
             </div>
-            <div className="donate-col">
+            <div className="donate-form">
               <DonateForm
                 giftAidEnabled={c.donations.giftAidEnabled}
                 publishableKey={process.env.STRIPE_PUBLISHABLE_KEY ?? ""}
+                rules={c.payments}
               />
-              <BankDetails />
             </div>
+            {c.bank.show && (
+              <div className="donate-bank">
+                <BankDetails bank={c.bank} />
+              </div>
+            )}
           </div>
         </section>
 

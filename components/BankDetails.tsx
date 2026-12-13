@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { BANK_DETAILS } from "@/config/site";
+import type { BankSettings } from "@/lib/donation-settings";
 
-const ROWS = [
-  { label: "Account name", value: BANK_DETAILS.accountName },
-  { label: "Sort code", value: BANK_DETAILS.sortCode },
-  { label: "Account number", value: BANK_DETAILS.accountNumber },
-  { label: "Reference", value: BANK_DETAILS.reference },
-];
+export function BankDetails({ bank }: { bank: BankSettings }) {
+  const ROWS = [
+    { label: "Account name", value: bank.accountName },
+    { label: "Sort code", value: bank.sortCode },
+    { label: "Account number", value: bank.accountNumber },
+    { label: "Reference", value: bank.reference },
+  ].filter((r) => r.value);
 
-export function BankDetails() {
   const [copied, setCopied] = useState<string | null>(null);
 
   async function copy(label: string, value: string) {

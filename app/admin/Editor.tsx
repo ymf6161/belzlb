@@ -3,8 +3,12 @@
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useId, useState } from "react";
 import type { Activity, Photo, SiteContent, Testimonial } from "@/lib/content";
+import { LIMITS, paymentProblems, type PaymentSettings } from "@/lib/donation-settings";
 
-type Tab = "general" | "hero" | "whatson" | "photos" | "quotes" | "visit" | "donations";
+type Tab = "general" | "hero" | "whatson" | "photos" | "quotes" | "visit" | "donations" | "bank";
+
+type KeyMode = "live" | "test" | "unknown" | "missing";
+export type StripeStatus = { secretKey: KeyMode; publishableKey: KeyMode; webhook: boolean; portal: boolean };
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "General" },
@@ -14,16 +18,36 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "quotes", label: "Testimonials" },
   { id: "visit", label: "Visit & contact" },
   { id: "donations", label: "Donations" },
+  { id: "bank", label: "Bank transfer" },
 ];
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-export function Editor({ initial, admin }: { initial: SiteContent; admin: string }) {
+export function Editor({
+  initial,
+  admin,
+  stripe,
+  bankEditableUntil,
+}: {
+  initial: SiteContent;
+  admin: string;
+  stripe: StripeStatus;
+  bankEditableUntil: number;
+}) {
   const [c, setC] = useState<SiteContent>(initial);
   const [saved, setSaved] = useState<SiteContent>(initial);
   const [tab, setTab] = useState<Tab>("general");
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "ok" | "error"; msg?: string }>({ kind: "idle" });
   const dirty = JSON.stringify(c) !== JSON.stringify(saved);
+  const problems = paymentProblems(c.payments);
+  const bankDirty = JSON.stringify(c.bank) !== JSON.stringify(saved.bank);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const bankUnlocked = now < bankEditableUntil;
+  const pay = (patch: Partial<PaymentSettings>) => setC((p) => ({ ...p, payments: { ...p.payments, ...patch } }));
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -34,7 +58,7 @@ export function Editor({ initial, admin }: { initial: SiteContent; admin: string
   }, [dirty]);
 
   const set = <K extends keyof SiteContent>(key: K, value: SiteContent[K]) => setC((p) => ({ ...p, [key]: value }));
-  const setIn = <K extends "hero" | "about" | "visit" | "social" | "donations" | "branding">(
+  const setIn = <K extends "hero" | "about" | "visit" | "social" | "donations" | "branding" | "bank">(
     key: K,
     field: keyof SiteContent[K],
     value: unknown,
@@ -53,7 +77,11 @@ export function Editor({ initial, admin }: { initial: SiteContent; admin: string
         setStatus({ kind: "error", msg: data.error });
         return;
       }
-      if (!res.ok) throw new Error(data.error || "Saving failed.");
+      if (!res.ok) {
+        // The server may have saved everything except the bank details.
+        if (data.content) setSaved(data.content);
+        throw new Error(data.error || "Saving failed.");
+      }
       setC(data.content);
       setSaved(data.content);
       setStatus({ kind: "ok", msg: "Saved. The website is updated." });
@@ -108,7 +136,13 @@ export function Editor({ initial, admin }: { initial: SiteContent; admin: string
             <button type="button" className="a-btn ghost" disabled={!dirty} onClick={() => { setC(saved); setStatus({ kind: "idle" }); }}>
               Discard
             </button>
-            <button type="button" className="a-btn primary" disabled={!dirty || status.kind === "saving"} onClick={save}>
+            <button
+              type="button"
+              className="a-btn primary"
+              disabled={!dirty || status.kind === "saving" || problems.length > 0}
+              title={problems[0]}
+              onClick={save}
+            >
               Save changes
             </button>
           </div>
@@ -261,32 +295,185 @@ export function Editor({ initial, admin }: { initial: SiteContent; admin: string
           )}
 
           {tab === "donations" && (
-            <Section title="Gift Aid">
-              <div className={`toggle-card ${c.donations.giftAidEnabled ? "on" : ""}`}>
-                <div>
-                  <strong>Show the Gift Aid option on the donation form</strong>
-                  <p className="muted small">
-                    Only switch this on once the charity is registered with HMRC for Gift Aid. Every admin gets an
-                    email whenever this setting changes.
-                  </p>
+            <>
+              {problems.length > 0 && (
+                <div className="a-section problems" role="alert">
+                  <strong>Fix these before saving:</strong>
+                  <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={c.donations.giftAidEnabled}
-                  aria-label="Gift Aid on the donation form"
-                  className="switch"
-                  onClick={() => setIn("donations", "giftAidEnabled", !c.donations.giftAidEnabled)}
-                >
-                  <span />
-                </button>
-              </div>
-              <p className="muted small">
-                Gift Aid declarations (name, home address, postcode and date) are saved on each donor’s record in
-                Stripe, under Customers → Metadata. Bank details are fixed in the website code for security and
-                can’t be changed here.
-              </p>
-            </Section>
+              )}
+
+              <Section title="Gift types">
+                <Check label="Offer monthly gifts" checked={c.payments.offerMonthly} onChange={(v) => pay({ offerMonthly: v })} />
+                <Check label="Offer one-off gifts" checked={c.payments.offerOneOff} onChange={(v) => pay({ offerOneOff: v })} />
+                {c.payments.offerMonthly && c.payments.offerOneOff && (
+                  <Choice
+                    label="The form opens on"
+                    value={c.payments.defaultFreq}
+                    options={[["monthly", "Monthly"], ["once", "One-off"]]}
+                    onChange={(v) => pay({ defaultFreq: v as "monthly" | "once" })}
+                  />
+                )}
+              </Section>
+
+              <Section title="Amounts" hint="Amounts are in pounds. Donors can always type their own amount between the smallest and largest gift.">
+                <div className="grid2">
+                  <NumField label="Smallest gift (£)" value={c.payments.minAmount} min={1} max={LIMITS.maxAmount} step={0.01} onChange={(v) => pay({ minAmount: v })} />
+                  <NumField label="Largest gift (£)" value={c.payments.maxAmount} min={1} max={LIMITS.maxAmount} step={0.01} onChange={(v) => pay({ maxAmount: v })} />
+                </div>
+                {c.payments.offerMonthly && (
+                  <div className="grid2">
+                    <ListField
+                      label="Monthly amount buttons"
+                      hint={`Up to ${LIMITS.maxPresets}, separated by commas.`}
+                      value={c.payments.monthlyPresets}
+                      onChange={(v) => pay({ monthlyPresets: v, defaultMonthly: v.includes(c.payments.defaultMonthly) ? c.payments.defaultMonthly : v[0] })}
+                    />
+                    <Choice
+                      label="Selected to start with"
+                      value={String(c.payments.defaultMonthly)}
+                      options={c.payments.monthlyPresets.map((n) => [String(n), `£${n}`])}
+                      onChange={(v) => pay({ defaultMonthly: Number(v) })}
+                    />
+                  </div>
+                )}
+                {c.payments.offerOneOff && (
+                  <div className="grid2">
+                    <ListField
+                      label="One-off amount buttons"
+                      hint={`Up to ${LIMITS.maxPresets}, separated by commas.`}
+                      value={c.payments.oneOffPresets}
+                      onChange={(v) => pay({ oneOffPresets: v, defaultOneOff: v.includes(c.payments.defaultOneOff) ? c.payments.defaultOneOff : v[0] })}
+                    />
+                    <Choice
+                      label="Selected to start with"
+                      value={String(c.payments.defaultOneOff)}
+                      options={c.payments.oneOffPresets.map((n) => [String(n), `£${n}`])}
+                      onChange={(v) => pay({ defaultOneOff: Number(v) })}
+                    />
+                  </div>
+                )}
+              </Section>
+
+              {c.payments.offerMonthly && (
+                <Section title="Monthly gifts">
+                  <Check label="Direct Debit" hint="Lowest fees. Needs Bacs Direct Debit turned on in Stripe." checked={c.payments.allowDirectDebit} onChange={(v) => pay({ allowDirectDebit: v })} />
+                  <Check label="Card" checked={c.payments.allowCardMonthly} onChange={(v) => pay({ allowCardMonthly: v })} />
+                  {c.payments.allowDirectDebit && c.payments.allowCardMonthly && (
+                    <Choice
+                      label="Selected to start with"
+                      value={c.payments.defaultMethod}
+                      options={[["dd", "Direct Debit"], ["card", "Card"]]}
+                      onChange={(v) => pay({ defaultMethod: v as "dd" | "card" })}
+                    />
+                  )}
+                  <h3 className="a-sub">How long a gift can run</h3>
+                  <Check label="Until the donor cancels" checked={c.payments.allowOngoing} onChange={(v) => pay({ allowOngoing: v })} />
+                  <ListField
+                    label="Fixed lengths to offer (months)"
+                    hint={`Up to ${LIMITS.maxDurationButtons}, separated by commas, e.g. 3, 6, 12. Leave empty for none.`}
+                    whole
+                    allowEmpty
+                    value={c.payments.durationOptions}
+                    onChange={(v) => pay({ durationOptions: v })}
+                  />
+                  <Check label="Let donors type their own number of months" checked={c.payments.allowCustomMonths} onChange={(v) => pay({ allowCustomMonths: v })} />
+                  {c.payments.allowCustomMonths && (
+                    <div className="grid2">
+                      <NumField label="Fewest months" value={c.payments.minMonths} min={1} max={LIMITS.maxMonths} step={1} onChange={(v) => pay({ minMonths: v })} />
+                      <NumField label="Most months" value={c.payments.maxMonths} min={1} max={LIMITS.maxMonths} step={1} onChange={(v) => pay({ maxMonths: v })} />
+                    </div>
+                  )}
+                  <p className="muted small">
+                    Donors pick a collection day from the 1st to the 28th. The Direct Debit timing (first collection at
+                    least 10 days away, requested 3 days early) follows the banks’ rules, so it stays in the website code.
+                  </p>
+                </Section>
+              )}
+
+              <Section title="Gift Aid">
+                <div className={`toggle-card ${c.donations.giftAidEnabled ? "on" : ""}`}>
+                  <div>
+                    <strong>Show the Gift Aid option on the donation form</strong>
+                    <p className="muted small">
+                      Only switch this on once the charity is registered with HMRC for Gift Aid. Every admin gets an
+                      email whenever this setting changes.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={c.donations.giftAidEnabled}
+                    aria-label="Gift Aid on the donation form"
+                    className="switch"
+                    onClick={() => setIn("donations", "giftAidEnabled", !c.donations.giftAidEnabled)}
+                  >
+                    <span />
+                  </button>
+                </div>
+                <p className="muted small">
+                  Gift Aid declarations (name, home address, postcode and date) are saved on each donor’s record in
+                  Stripe, under Customers → Metadata.
+                </p>
+              </Section>
+
+              <Section
+                title="Stripe connection"
+                hint="Read only. The Stripe keys are kept in Railway → Variables, not here, so that nobody with an admin login can send donations to a different Stripe account."
+              >
+                <ul className="status-list">
+                  <StatusRow label="Secret key" mode={stripe.secretKey} />
+                  <StatusRow label="Publishable key (payment fields)" mode={stripe.publishableKey} />
+                  <li><span>Webhook secret</span><b className={stripe.webhook ? "good" : "bad"}>{stripe.webhook ? "Set" : "Missing"}</b></li>
+                  <li><span>“Manage your donation” link</span><b className={stripe.portal ? "good" : "muted"}>{stripe.portal ? "Set" : "Not set (optional)"}</b></li>
+                </ul>
+                {stripe.secretKey !== stripe.publishableKey && stripe.secretKey !== "missing" && stripe.publishableKey !== "missing" && (
+                  <p className="alert small">The secret and publishable keys are from different modes. Both must be test keys, or both live keys.</p>
+                )}
+              </Section>
+            </>
+          )}
+
+          {tab === "bank" && (
+            <>
+              <Section title="Bank transfer details" hint="Shown under the donation form for donors who prefer to pay by bank transfer.">
+                <div className={`lock-note ${bankUnlocked ? "open" : ""}`}>
+                  {bankUnlocked ? (
+                    <>You can change these for the next {Math.max(1, Math.ceil((bankEditableUntil - now) / 60_000))} minutes, because you logged in recently.</>
+                  ) : (
+                    <>
+                      For security, bank details can only be changed within 15 minutes of logging in.{" "}
+                      <a className="a-link" href="/admin/login">Log in again</a> to change them.
+                    </>
+                  )}
+                </div>
+                <Check label="Show bank transfer details on the website" checked={c.bank.show} disabled={!bankUnlocked} onChange={(v) => setIn("bank", "show", v)} />
+                <Field label="Account name" value={c.bank.accountName} onChange={(v) => setIn("bank", "accountName", v)} max={70} disabled={!bankUnlocked} />
+                <div className="grid2">
+                  <Field label="Sort code" placeholder="12-34-56" value={c.bank.sortCode} onChange={(v) => setIn("bank", "sortCode", v)} max={20} disabled={!bankUnlocked} />
+                  <Field label="Account number" placeholder="8 digits" value={c.bank.accountNumber} onChange={(v) => setIn("bank", "accountNumber", v)} max={20} disabled={!bankUnlocked} />
+                </div>
+                <Field
+                  label="Reference donors should use"
+                  hint="So the treasurer can tell who gave, e.g. “DONATION + your surname”."
+                  value={c.bank.reference}
+                  onChange={(v) => setIn("bank", "reference", v)}
+                  max={60}
+                  disabled={!bankUnlocked}
+                />
+                {bankDirty && (
+                  <p className="muted small">
+                    When you save, every admin is emailed the old and new details. If that email can’t be sent, the
+                    change is not made.
+                  </p>
+                )}
+                {saved.bank.updatedAt && (
+                  <p className="muted small">
+                    Last changed {new Date(saved.bank.updatedAt).toLocaleString("en-GB")} by {saved.bank.updatedBy}.
+                  </p>
+                )}
+              </Section>
+            </>
           )}
         </div>
       </main>
@@ -308,9 +495,9 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 
 
 function Field({
-  label, value, onChange, hint, placeholder, max, multiline,
+  label, value, onChange, hint, placeholder, max, multiline, disabled,
 }: {
-  label: string; value: string; onChange: (v: string) => void; hint?: string; placeholder?: string; max: number; multiline?: boolean;
+  label: string; value: string; onChange: (v: string) => void; hint?: string; placeholder?: string; max: number; multiline?: boolean; disabled?: boolean;
 }) {
   const id = useId();
   return (
@@ -318,11 +505,129 @@ function Field({
       <label htmlFor={id}>{label}</label>
       {hint && <span className="muted small">{hint}</span>}
       {multiline ? (
-        <textarea id={id} className="a-input" rows={3} maxLength={max} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+        <textarea id={id} className="a-input" disabled={disabled} rows={3} maxLength={max} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <input id={id} className="a-input" maxLength={max} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+        <input id={id} className="a-input" disabled={disabled} maxLength={max} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
+  );
+}
+
+function Check({
+  label, hint, checked, onChange, disabled,
+}: {
+  label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean;
+}) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {label}
+        {hint && <span className="muted small" style={{ display: "block" }}>{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+function Choice({
+  label, value, options, onChange,
+}: {
+  label: string; value: string; options: [string, string][]; onChange: (v: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="a-field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="a-input" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** A number box that only passes on valid numbers, so typing isn't interrupted. */
+function NumField({
+  label, value, onChange, min, max, step,
+}: {
+  label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number;
+}) {
+  const id = useId();
+  const [text, setText] = useState(String(value));
+  useEffect(() => { if (Number(text) !== value) setText(String(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="a-field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className="a-input"
+        type="number"
+        inputMode="decimal"
+        min={min}
+        max={max}
+        step={step}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isFinite(n)) onChange(step === 1 ? Math.round(n) : n);
+        }}
+        onBlur={() => setText(String(value))}
+      />
+    </div>
+  );
+}
+
+/** A comma-separated list of numbers. Applied when the box loses focus. */
+function ListField({
+  label, hint, value, onChange, whole, allowEmpty,
+}: {
+  label: string; hint?: string; value: number[]; onChange: (v: number[]) => void; whole?: boolean; allowEmpty?: boolean;
+}) {
+  const id = useId();
+  const shown = value.join(", ");
+  const [text, setText] = useState(shown);
+  const [error, setError] = useState("");
+  useEffect(() => setText(shown), [shown]);
+  function apply() {
+    const parts = text.split(/[,\s]+/).map((p) => p.replace(/^£/, "")).filter(Boolean);
+    const nums = parts.map(Number);
+    if (nums.some((n) => !Number.isFinite(n) || n <= 0 || (whole && !Number.isInteger(n)))) {
+      setError(whole ? "Use whole numbers, separated by commas." : "Use amounts like 5, 10, 25.");
+      return;
+    }
+    const list = [...new Set(nums.map((n) => Math.round(n * 100) / 100))].slice(0, 6);
+    if (!list.length && !allowEmpty) {
+      setError("Add at least one amount.");
+      return;
+    }
+    setError("");
+    onChange(whole ? list.sort((a, b) => a - b) : list);
+    setText(list.join(", "));
+  }
+  return (
+    <div className="a-field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <span className="muted small">{hint}</span>}
+      <input
+        id={id}
+        className="a-input"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={apply}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } }}
+      />
+      {error && <span className="alert small" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function StatusRow({ label, mode }: { label: string; mode: KeyMode }) {
+  const text = { live: "Live key", test: "Test key (no real money)", unknown: "Set, but not a Stripe key", missing: "Missing" }[mode];
+  return (
+    <li>
+      <span>{label}</span>
+      <b className={mode === "live" ? "good" : mode === "test" ? "warn" : "bad"}>{text}</b>
+    </li>
   );
 }
 

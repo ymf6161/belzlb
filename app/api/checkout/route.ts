@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { stripe, siteUrl } from "@/lib/stripe";
 import { getContent } from "@/lib/storage";
-import { DONATION_RULES } from "@/config/site";
 import { londonTimestamp, monthlySchedule, ordinal, toISODay, type Method } from "@/lib/donation";
 
 export const runtime = "nodejs";
@@ -29,32 +28,47 @@ export async function POST(req: Request) {
     return bad("Invalid request.");
   }
 
-  // ── Validate everything again on the server ──
+  // ── Validate everything again on the server, against the admin's settings ──
+  const content = await getContent();
+  const rules = content.payments;
+
   const freq = body.freq === "once" ? "once" : body.freq === "monthly" ? "monthly" : null;
   if (!freq) return bad("Choose monthly or one-off.");
+  if (freq === "monthly" && !rules.offerMonthly) return bad("Monthly gifts aren't available just now.");
+  if (freq === "once" && !rules.offerOneOff) return bad("One-off gifts aren't available just now.");
 
   const amount = Number(body.amount);
-  if (!Number.isFinite(amount) || amount < DONATION_RULES.minAmount || amount > DONATION_RULES.maxAmount)
-    return bad(`Please enter an amount between £${DONATION_RULES.minAmount} and £${DONATION_RULES.maxAmount}.`);
+  if (!Number.isFinite(amount) || amount < rules.minAmount || amount > rules.maxAmount)
+    return bad(`Please enter an amount between £${rules.minAmount} and £${rules.maxAmount}.`);
   const pence = Math.round(amount * 100);
 
-  const method: Method = freq === "monthly" && body.method === "dd" ? "dd" : "card";
+  let method: Method = "card";
+  if (freq === "monthly") {
+    method = body.method === "dd" ? "dd" : "card";
+    if (method === "dd" && !rules.allowDirectDebit) return bad("Direct Debit isn't available just now. Please pay by card.");
+    if (method === "card" && !rules.allowCardMonthly) return bad("Monthly card payments aren't available. Please use Direct Debit.");
+  }
 
   const day = Number(body.day);
   if (freq === "monthly" && (!Number.isInteger(day) || day < 1 || day > 28))
     return bad("Choose a collection day between the 1st and the 28th.");
 
   let months: number | null = null;
-  if (freq === "monthly" && body.months !== null && body.months !== undefined) {
-    months = Number(body.months);
-    if (!Number.isInteger(months) || months < DONATION_RULES.minMonths || months > DONATION_RULES.maxMonths)
-      return bad(`Choose between ${DONATION_RULES.minMonths} and ${DONATION_RULES.maxMonths} months.`);
+  if (freq === "monthly") {
+    if (body.months === null || body.months === undefined) {
+      if (!rules.allowOngoing) return bad("Choose how many months to give for.");
+    } else {
+      months = Number(body.months);
+      const listed = rules.durationOptions.includes(months);
+      const custom =
+        rules.allowCustomMonths && Number.isInteger(months) && months >= rules.minMonths && months <= rules.maxMonths;
+      if (!listed && !custom) return bad("Choose one of the lengths offered.");
+    }
   }
 
   const email = clean(body.email, 200).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return bad("Please enter a valid email address.");
 
-  const content = await getContent();
   let giftAid: { name: string; address: string; postcode: string } | null = null;
   if (body.giftAid && content.donations.giftAidEnabled) {
     giftAid = {
