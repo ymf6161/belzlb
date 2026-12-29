@@ -5,6 +5,7 @@ import { Testimonials } from "@/components/Testimonials";
 import { DonateForm } from "@/components/DonateForm";
 import { BankDetails } from "@/components/BankDetails";
 import { Ornament } from "@/components/Ornament";
+import { secondAccountReady } from "@/lib/stripe";
 
 // Always render with the latest content saved in the admin panel.
 export const dynamic = "force-dynamic";
@@ -193,6 +194,11 @@ export default async function Home() {
               <DonateForm
                 giftAidEnabled={c.donations.giftAidEnabled}
                 publishableKey={process.env.STRIPE_PUBLISHABLE_KEY ?? ""}
+                accounts={
+                  c.donations.secondAccountEnabled && secondAccountReady()
+                    ? { main: c.donations.mainAccountLabel, second: c.donations.secondAccountLabel }
+                    : null
+                }
                 rules={c.payments}
               />
             </div>

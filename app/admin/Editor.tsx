@@ -27,11 +27,13 @@ export function Editor({
   initial,
   admin,
   stripe,
+  stripe2,
   bankEditableUntil,
 }: {
   initial: SiteContent;
   admin: string;
   stripe: StripeStatus;
+  stripe2: StripeStatus;
   bankEditableUntil: number;
 }) {
   const [c, setC] = useState<SiteContent>(initial);
@@ -430,6 +432,70 @@ export function Editor({
                 {stripe.secretKey !== stripe.publishableKey && stripe.secretKey !== "missing" && stripe.publishableKey !== "missing" && (
                   <p className="alert small">The secret and publishable keys are from different modes. Both must be test keys, or both live keys.</p>
                 )}
+              </Section>
+
+              <Section
+                title="Second Stripe account"
+                hint="When this is on, the donation form starts with a “Give to” choice, so a donor can send their gift to the second Stripe account instead. The main account stays selected unless they change it."
+              >
+                <div className={`toggle-card ${c.donations.secondAccountEnabled ? "on" : ""}`}>
+                  <div>
+                    <strong>Show the second account on the donation form</strong>
+                    <p className="muted small">
+                      Every admin gets an email whenever this setting changes.
+                      {stripe2.secretKey === "missing" || stripe2.publishableKey === "missing"
+                        ? " The second account’s keys aren’t in Railway yet, so the choice stays hidden until they are."
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={c.donations.secondAccountEnabled}
+                    aria-label="Second Stripe account on the donation form"
+                    className="switch"
+                    onClick={() => setIn("donations", "secondAccountEnabled", !c.donations.secondAccountEnabled)}
+                  >
+                    <span />
+                  </button>
+                </div>
+                <div className="grid2">
+                  <Field
+                    label="Name shown for the main account"
+                    value={c.donations.mainAccountLabel}
+                    onChange={(v) => setIn("donations", "mainAccountLabel", v)}
+                    max={40}
+                  />
+                  <Field
+                    label="Name shown for the second account"
+                    value={c.donations.secondAccountLabel}
+                    onChange={(v) => setIn("donations", "secondAccountLabel", v)}
+                    max={40}
+                  />
+                </div>
+                <ul className="status-list">
+                  <StatusRow label="Secret key (STRIPE_SECRET_KEY_2)" mode={stripe2.secretKey} />
+                  <StatusRow label="Publishable key (STRIPE_PUBLISHABLE_KEY_2)" mode={stripe2.publishableKey} />
+                  <li><span>Webhook secret (STRIPE_WEBHOOK_SECRET_2)</span><b className={stripe2.webhook ? "good" : "bad"}>{stripe2.webhook ? "Set" : "Missing"}</b></li>
+                  <li><span>“Manage your donation” link (STRIPE_PORTAL_LOGIN_URL_2)</span><b className={stripe2.portal ? "good" : "muted"}>{stripe2.portal ? "Set" : "Not set (optional)"}</b></li>
+                </ul>
+                <details className="howto">
+                  <summary>How to connect the second account</summary>
+                  <ol>
+                    <li>In the second Stripe account, do steps 1 to 4 of “How to switch to a different Stripe account” below (payment methods, public name, receipts).</li>
+                    <li><b>Developers → API keys:</b> copy the publishable key (pk_) and secret key (sk_).</li>
+                    <li>
+                      <b>Developers → Webhooks → Add endpoint:</b> URL{" "}
+                      <code>https://www.belzlb.org/api/stripe/webhook?account=2</code>, event{" "}
+                      <code>checkout.session.completed</code>. Copy its signing secret (whsec_).
+                    </li>
+                    <li>
+                      In Railway (service belzlb → Variables), paste them into <code>STRIPE_PUBLISHABLE_KEY_2</code>,{" "}
+                      <code>STRIPE_SECRET_KEY_2</code> and <code>STRIPE_WEBHOOK_SECRET_2</code>, then click <b>Deploy</b>.
+                    </li>
+                    <li>Come back here, switch the second account on, and save.</li>
+                  </ol>
+                </details>
               </Section>
 
               <Section title="How to switch to a different Stripe account">

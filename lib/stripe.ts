@@ -1,13 +1,41 @@
 import "server-only";
 import Stripe from "stripe";
 
-let client: Stripe | null = null;
+/**
+ * 1 = the main Stripe account (STRIPE_* variables).
+ * 2 = the optional second account (the same variables ending in _2).
+ * Both sets of keys live only in Railway → Variables. Admins can only switch
+ * the second account on or off on the donation form, never change its keys.
+ */
+export type AccountId = 1 | 2;
 
-export function stripe(): Stripe {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("STRIPE_SECRET_KEY is not set.");
-  client ??= new Stripe(key, { appInfo: { name: "community-centre-site" } });
-  return client;
+const clients: Partial<Record<AccountId, Stripe>> = {};
+
+export function stripeEnv(account: AccountId) {
+  const v = (name: string) => (process.env[account === 2 ? `${name}_2` : name] ?? "").trim();
+  return {
+    secretKey: v("STRIPE_SECRET_KEY"),
+    publishableKey: v("STRIPE_PUBLISHABLE_KEY"),
+    webhookSecret: v("STRIPE_WEBHOOK_SECRET"),
+    portalUrl: v("STRIPE_PORTAL_LOGIN_URL"),
+  };
+}
+
+/** The second account can take donations only once both of its keys are set. */
+export function secondAccountReady(): boolean {
+  const e = stripeEnv(2);
+  return Boolean(e.secretKey && e.publishableKey);
+}
+
+export function accountFrom(v: unknown): AccountId {
+  return v === 2 || v === "2" ? 2 : 1;
+}
+
+export function stripe(account: AccountId = 1): Stripe {
+  const key = stripeEnv(account).secretKey;
+  if (!key) throw new Error(`${account === 2 ? "STRIPE_SECRET_KEY_2" : "STRIPE_SECRET_KEY"} is not set.`);
+  clients[account] ??= new Stripe(key, { appInfo: { name: "community-centre-site" } });
+  return clients[account]!;
 }
 
 export function siteUrl(req?: Request): string {

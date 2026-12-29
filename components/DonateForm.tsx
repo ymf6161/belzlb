@@ -15,12 +15,18 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export function DonateForm({
   giftAidEnabled,
   publishableKey,
+  accounts,
   rules,
 }: {
   giftAidEnabled: boolean;
   publishableKey: string;
+  /** Labels for the main and second Stripe accounts, or null to hide the choice. */
+  accounts: { main: string; second: string } | null;
   rules: PaymentSettings;
 }) {
+  const [account, setAccount] = useState<1 | 2>(1);
+  /** The publishable key of the account the payment form was opened for. */
+  const [payKey, setPayKey] = useState(publishableKey);
   const startFreq: Freq = rules.offerMonthly && (rules.defaultFreq === "monthly" || !rules.offerOneOff) ? "monthly" : "once";
   const [freq, setFreq] = useState<Freq>(startFreq);
   const [preset, setPreset] = useState<number>(startFreq === "monthly" ? rules.defaultMonthly : rules.defaultOneOff);
@@ -140,6 +146,7 @@ export function DonateForm({
           day,
           months: monthly ? nMonths : null,
           email: email.trim(),
+          account: accounts ? account : 1,
           giftAid: claimingGiftAid
             ? { name: gaName.trim(), address: gaAddress.trim(), postcode: gaPostcode.trim() }
             : null,
@@ -147,6 +154,7 @@ export function DonateForm({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.clientSecret) throw new Error(data.error || "Something went wrong. Please try again.");
+      setPayKey(data.publishableKey || publishableKey);
       setClientSecret(data.clientSecret);
     } catch (err: any) {
       setServerError(err.message || "Something went wrong. Please try again.");
@@ -176,7 +184,7 @@ export function DonateForm({
         <PaymentStep
           key={clientSecret}
           clientSecret={clientSecret}
-          publishableKey={publishableKey}
+          publishableKey={payKey}
           summaryHead={summaryHead}
           summaryDetail={summaryDetail}
           ctaLabel={payLabel}
@@ -192,6 +200,21 @@ export function DonateForm({
   return (
     <form className="card compact rv" id="donate-card" onSubmit={submit} noValidate>
       <div className="card-stack">
+        {accounts && (
+          <fieldset>
+            <legend className="legend">Give to</legend>
+            <div className="seg small" role="group" aria-label="Give to">
+              <span className={`seg-slider ${account === 1 ? "" : "right"}`} aria-hidden="true" />
+              <button type="button" aria-pressed={account === 1} onClick={() => { setAccount(1); setServerError(""); }}>
+                {accounts.main}
+              </button>
+              <button type="button" aria-pressed={account === 2} onClick={() => { setAccount(2); setServerError(""); }}>
+                {accounts.second}
+              </button>
+            </div>
+          </fieldset>
+        )}
+
         {both && (
           <div className="seg" role="group" aria-label="How often">
             <span className={`seg-slider ${monthly ? "" : "right"}`} aria-hidden="true" />

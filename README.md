@@ -54,6 +54,7 @@ Photos uploaded in the admin panel are kept on the Volume and served at `/media/
 | `STRIPE_PUBLISHABLE_KEY` | Same page, the **Publishable key** (`pk_test_…`, later `pk_live_…`). It shows the payment fields inside the donation form. It must come from the same mode as the secret key |
 | `STRIPE_WEBHOOK_SECRET` | From step 5 below |
 | `STRIPE_PORTAL_LOGIN_URL` | Stripe → Settings → Billing → Customer portal → turn on and copy the *login link*. Donors use it to change or cancel |
+| `STRIPE_SECRET_KEY_2`, `STRIPE_PUBLISHABLE_KEY_2`, `STRIPE_WEBHOOK_SECRET_2`, `STRIPE_PORTAL_LOGIN_URL_2` | Optional second Stripe account, same as above. Its webhook URL ends in `/api/stripe/webhook?account=2`. Admins switch it on in Admin → Donations |
 | `ADMIN_EMAILS` | The 2–5 admin emails, separated by commas |
 | `AUTH_SECRET` | A long random string. Run `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `RESEND_API_KEY` | resend.com → API Keys (free tier is plenty) |

@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import type Stripe from "stripe";
-import { stripe } from "@/lib/stripe";
+import { accountFrom, stripe, stripeEnv, type AccountId } from "@/lib/stripe";
 import { formatDay, ordinal } from "@/lib/donation";
 
 export const metadata: Metadata = { title: "Thank you", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-async function loadSession(id: string | undefined): Promise<Stripe.Checkout.Session | null> {
+async function loadSession(id: string | undefined, account: AccountId): Promise<Stripe.Checkout.Session | null> {
   if (!id || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(id)) return null;
   try {
-    return await stripe().checkout.sessions.retrieve(id);
+    return await stripe(account).checkout.sessions.retrieve(id);
   } catch {
     return null;
   }
@@ -24,15 +24,16 @@ function dayFromISO(iso: string | undefined) {
 export default async function ThankYou({
   searchParams,
 }: {
-  searchParams: Promise<{ session_id?: string }>;
+  searchParams: Promise<{ session_id?: string; acct?: string }>;
 }) {
-  const { session_id } = await searchParams;
-  const session = await loadSession(session_id);
+  const { session_id, acct } = await searchParams;
+  const account = accountFrom(acct);
+  const session = await loadSession(session_id, account);
   const md = session?.metadata ?? {};
   const amount = md.amount_gbp ? `£${md.amount_gbp}` : null;
   const type = md.donation_type;
   const first = dayFromISO(md.first_collection);
-  const portal = process.env.STRIPE_PORTAL_LOGIN_URL;
+  const portal = stripeEnv(account).portalUrl;
 
   let title = "Thank you.";
   let body = "Your donation means a great deal to everyone at the centre.";

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { stripe, siteUrl } from "@/lib/stripe";
+import { accountFrom, secondAccountReady, stripe, stripeEnv, siteUrl } from "@/lib/stripe";
 import { getContent } from "@/lib/storage";
 import { londonTimestamp, monthlySchedule, ordinal, toISODay, type Method } from "@/lib/donation";
 
@@ -13,6 +13,7 @@ type Body = {
   day?: unknown;
   months?: unknown;
   email?: unknown;
+  account?: unknown;
   giftAid?: { name?: unknown; address?: unknown; postcode?: unknown } | null;
 };
 
@@ -31,6 +32,12 @@ export async function POST(req: Request) {
   // ── Validate everything again on the server, against the admin's settings ──
   const content = await getContent();
   const rules = content.payments;
+
+  // Which Stripe account the gift goes to. The second one only when an admin has
+  // switched it on and its keys are set in Railway.
+  const account = accountFrom(body.account);
+  if (account === 2 && !(content.donations.secondAccountEnabled && secondAccountReady()))
+    return bad("That option isn't available just now. Please choose another.");
 
   const freq = body.freq === "once" ? "once" : body.freq === "monthly" ? "monthly" : null;
   if (!freq) return bad("Choose monthly or one-off.");
@@ -101,18 +108,21 @@ export async function POST(req: Request) {
   // card (Stripe's Payment Element) instead of on a separate Stripe page.
   const common = {
     ui_mode: "elements" as const,
-    return_url: `${base}/thank-you?session_id={CHECKOUT_SESSION_ID}`,
+    return_url: `${base}/thank-you?session_id={CHECKOUT_SESSION_ID}${account === 2 ? "&acct=2" : ""}`,
     customer_email: email,
     locale: "en-GB" as const,
     metadata,
   };
-  const productName = `Donation to ${content.centreName}`;
+  const productName =
+    account === 2 && content.donations.secondAccountLabel
+      ? `Donation to ${content.centreName} (${content.donations.secondAccountLabel})`
+      : `Donation to ${content.centreName}`;
 
   try {
     let session: Stripe.Checkout.Session;
 
     if (freq === "once") {
-      session = await stripe().checkout.sessions.create({
+      session = await stripe(account).checkout.sessions.create({
         ...common,
         mode: "payment",
         allowed_payment_method_types: ["card"], // Apple Pay and Google Pay appear automatically with card.
@@ -160,13 +170,13 @@ export async function POST(req: Request) {
       };
 
       try {
-        session = await stripe().checkout.sessions.create(params);
+        session = await stripe(account).checkout.sessions.create(params);
       } catch (err: any) {
         // If Stripe won't accept an anchor that far ahead, start the subscription
         // on the same date with a "trial" instead. No money is taken until then.
         if (err?.type !== "StripeInvalidRequestError" || !/billing_cycle_anchor/i.test(err?.message ?? "")) throw err;
         const { billing_cycle_anchor, proration_behavior, ...rest } = params.subscription_data!;
-        session = await stripe().checkout.sessions.create({
+        session = await stripe(account).checkout.sessions.create({
           ...params,
           subscription_data: { ...rest, trial_end: anchor },
         });
@@ -174,7 +184,7 @@ export async function POST(req: Request) {
     }
 
     if (!session.client_secret) throw new Error("Stripe returned no client secret");
-    return NextResponse.json({ clientSecret: session.client_secret });
+    return NextResponse.json({ clientSecret: session.client_secret, publishableKey: stripeEnv(account).publishableKey });
   } catch (err: any) {
     console.error("Checkout error:", err?.message ?? err);
     return NextResponse.json(

@@ -93,6 +93,21 @@ export async function PUT(req: Request) {
     }
   }
 
+  // Alert every admin when the second Stripe account is switched on or off.
+  if (previous.donations.secondAccountEnabled !== next.donations.secondAccountEnabled) {
+    const state = next.donations.secondAccountEnabled ? "switched ON" : "switched OFF";
+    const when = new Date().toLocaleString("en-GB", { timeZone: "Europe/London" });
+    try {
+      await sendMail({
+        to: adminEmails(),
+        subject: `The second Stripe account was ${state} on the ${next.centreName} website`,
+        text: `The "Give to" choice for the second Stripe account (${next.donations.secondAccountLabel}) was ${state} on the donation form by ${admin} at ${when} (UK time).\n\nIf this wasn't expected, log in at ${siteUrl(req)}/admin and check the Donations tab.\n`,
+      });
+    } catch (err: any) {
+      console.error("Second account alert failed:", err?.message ?? err);
+    }
+  }
+
   return NextResponse.json({ ok: true, content: next });
 }
 
