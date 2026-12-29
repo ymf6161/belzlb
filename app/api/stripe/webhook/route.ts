@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { stripe } from "@/lib/stripe";
+import { accountFrom, stripe, stripeEnv } from "@/lib/stripe";
 
 export const runtime = "nodejs";
 
@@ -10,15 +10,19 @@ export const runtime = "nodejs";
  * - Gift Aid: copies the declaration onto the donor's Stripe customer record,
  *   so your treasurer can export it for the HMRC claim.
  * Safe to run more than once for the same event.
+ *
+ * The second Stripe account uses the same address with ?account=2, and its own
+ * signing secret (STRIPE_WEBHOOK_SECRET_2).
  */
 export async function POST(req: Request) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const account = accountFrom(new URL(req.url).searchParams.get("account"));
+  const secret = stripeEnv(account).webhookSecret;
   const signature = req.headers.get("stripe-signature");
   if (!secret || !signature) return NextResponse.json({ error: "Not configured" }, { status: 400 });
 
   let event: Stripe.Event;
   try {
-    event = stripe().webhooks.constructEvent(await req.text(), signature, secret);
+    event = stripe(account).webhooks.constructEvent(await req.text(), signature, secret);
   } catch (err: any) {
     console.error("Webhook signature check failed:", err?.message);
     return NextResponse.json({ error: "Bad signature" }, { status: 400 });
@@ -32,7 +36,7 @@ export async function POST(req: Request) {
       if (session.mode === "subscription" && session.subscription && md.cancel_at) {
         const subscriptionId =
           typeof session.subscription === "string" ? session.subscription : session.subscription.id;
-        await stripe().subscriptions.update(subscriptionId, {
+        await stripe(account).subscriptions.update(subscriptionId, {
           cancel_at: Number(md.cancel_at),
           proration_behavior: "none",
         });
@@ -40,7 +44,7 @@ export async function POST(req: Request) {
 
       const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
       if (customerId && md.gift_aid === "yes") {
-        await stripe().customers.update(customerId, {
+        await stripe(account).customers.update(customerId, {
           metadata: {
             gift_aid: "yes",
             gift_aid_name: md.gift_aid_name ?? "",

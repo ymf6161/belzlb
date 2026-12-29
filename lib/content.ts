@@ -62,7 +62,14 @@ export type SiteContent = {
     mapEmbedUrl: string;
   };
   social: { facebook: string; instagram: string };
-  donations: { giftAidEnabled: boolean };
+  donations: {
+    giftAidEnabled: boolean;
+    /** Show a choice on the donation form between the main and second Stripe accounts. */
+    secondAccountEnabled: boolean;
+    /** What donors see for each account in that choice. */
+    mainAccountLabel: string;
+    secondAccountLabel: string;
+  };
   /** Donation form options (amounts, frequencies, ways to pay, lengths). */
   payments: PaymentSettings;
   /** Bank transfer details. Checked and saved separately: see app/api/admin/content. */
@@ -117,7 +124,12 @@ export const DEFAULT_CONTENT: SiteContent = {
     mapEmbedUrl: "",
   },
   social: { facebook: "", instagram: "" },
-  donations: { giftAidEnabled: false },
+  donations: {
+    giftAidEnabled: false,
+    secondAccountEnabled: false,
+    mainAccountLabel: "General fund",
+    secondAccountLabel: "Second fund",
+  },
   payments: DEFAULT_PAYMENTS,
   bank: DEFAULT_BANK,
   updatedAt: null,
@@ -228,7 +240,12 @@ export function sanitizeContent(input: unknown, previous: SiteContent): SiteCont
       mapEmbedUrl: safeMapUrl(visit.mapEmbedUrl),
     },
     social: { facebook: safeLink(social.facebook), instagram: safeLink(social.instagram) },
-    donations: { giftAidEnabled: donations.giftAidEnabled === true },
+    donations: {
+      giftAidEnabled: donations.giftAidEnabled === true,
+      secondAccountEnabled: donations.secondAccountEnabled === true,
+      mainAccountLabel: str(donations.mainAccountLabel, 40) || previous.donations.mainAccountLabel || DEFAULT_CONTENT.donations.mainAccountLabel,
+      secondAccountLabel: str(donations.secondAccountLabel, 40) || previous.donations.secondAccountLabel || DEFAULT_CONTENT.donations.secondAccountLabel,
+    },
     payments: sanitizePayments(i.payments, previous.payments),
     bank: previous.bank,
     updatedAt: previous.updatedAt,
