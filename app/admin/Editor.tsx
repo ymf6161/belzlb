@@ -431,6 +431,44 @@ export function Editor({
                   <p className="alert small">The secret and publishable keys are from different modes. Both must be test keys, or both live keys.</p>
                 )}
               </Section>
+
+              <Section title="How to switch to a different Stripe account">
+                <details className="howto">
+                  <summary>Show step-by-step instructions</summary>
+                  <p className="a-sub">A. In the new Stripe account (dashboard.stripe.com)</p>
+                  <ol>
+                    <li>Switch to the new account using the account menu at the top left.</li>
+                    <li><b>Settings → Payment methods:</b> turn on <b>Cards</b> and <b>Bacs Direct Debit</b>.</li>
+                    <li><b>Settings → Public details:</b> set the business name to the charity’s name. It appears on bank statements and on the Direct Debit mandate.</li>
+                    <li><b>Settings → Customer emails:</b> turn on <b>Successful payments</b>, so donors get receipts.</li>
+                    <li><b>Developers → API keys:</b> copy the <b>Publishable key</b> (starts pk_) and the <b>Secret key</b> (starts sk_).</li>
+                    <li>
+                      <b>Developers → Webhooks → Add endpoint:</b> URL <code>https://www.belzlb.org/api/stripe/webhook</code>,
+                      event <code>checkout.session.completed</code>. Save, then copy the <b>Signing secret</b> (starts whsec_).
+                    </li>
+                  </ol>
+                  <p className="a-sub">B. In Railway (project “Belz lb”, service belzlb → Variables)</p>
+                  <ol start={7}>
+                    <li>
+                      Replace <code>STRIPE_PUBLISHABLE_KEY</code> (pk_…), <code>STRIPE_SECRET_KEY</code> (sk_…) and{" "}
+                      <code>STRIPE_WEBHOOK_SECRET</code> (whsec_…) with the new values.
+                    </li>
+                    <li>
+                      If <code>STRIPE_PORTAL_LOGIN_URL</code> is set, replace it with the new account’s link
+                      (Stripe: Settings → Customer portal), or delete it.
+                    </li>
+                    <li>Click <b>Deploy</b> to apply the changes. It takes a couple of minutes.</li>
+                  </ol>
+                  <p className="a-sub">C. Test</p>
+                  <ol start={10}>
+                    <li>Make a small donation on the website and check that it appears in the new Stripe account. The “Stripe connection” box above should show every row as set.</li>
+                  </ol>
+                  <p className="muted small">
+                    Donors who already signed up keep paying into the old account. Their monthly gifts can’t be moved
+                    over automatically.
+                  </p>
+                </details>
+              </Section>
             </>
           )}
 
