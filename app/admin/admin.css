@@ -122,3 +122,7 @@ textarea.a-input { min-height: 96px; }
 .lock-note { padding: 14px 16px; border-radius: 14px; background: var(--ground-2); font-size: 14px; }
 .lock-note.open { background: #eef5e9; color: #2f4f2c; }
 .a-input:disabled, .check input:disabled + span { opacity: 0.55; cursor: not-allowed; }
+.howto summary { cursor: pointer; font-weight: 600; color: var(--rust); }
+.howto ol { margin: 8px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.55; }
+.howto li + li { margin-top: 6px; }
+.howto code { font-size: 13px; background: var(--ground-2); padding: 1px 5px; border-radius: 6px; word-break: break-all; }
